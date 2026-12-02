@@ -1277,6 +1277,7 @@ bool MainWindow::FinalizeCapturedImage(const std::wstring& capture_name) {
 
     UpdateStatus(capture_name + L"已自动保存为 " + FormatDisplayName(settings_.save_format) +
                  L"，并复制到剪贴板：" + outcome.saved_path);
+    tray_icon_controller_.ShowSavedFile(capture_name + L"已保存并复制", outcome.saved_path);
     image_ = capture::CapturedImage{};
     UpdateActionState();
     return true;
@@ -1579,12 +1580,12 @@ common::Result<void> MainWindow::CopySavedRecording(const std::wstring& path, bo
     if (result) {
         UpdateStatus(L"录屏已保存并复制到剪贴板：" + path);
         if (show_notification) {
-            tray_icon_controller_.ShowBalloon(L"录屏已保存并复制", path);
+            tray_icon_controller_.ShowSavedFile(L"录屏已保存并复制", path);
         }
     } else {
         UpdateStatus(L"录屏已保存到：" + path + L"，但复制到剪贴板失败。");
         if (show_notification) {
-            tray_icon_controller_.ShowBalloon(L"录屏已保存，复制失败", path + L"\n" + result.Error());
+            tray_icon_controller_.ShowSavedFile(L"录屏已保存，复制失败", path);
         }
     }
     return result;
@@ -1613,6 +1614,7 @@ void MainWindow::SaveCapture() {
 
     UpdateStatus(std::wstring(L"已保存为 ") + FormatDisplayName(settings_.save_format) +
                  L"，并复制到剪贴板：" + outcome.saved_path);
+    tray_icon_controller_.ShowSavedFile(L"截图已保存并复制", outcome.saved_path);
 }
 
 void MainWindow::ClearCapture() {
@@ -2004,6 +2006,24 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM w_param, LPARAM l_param) 
         }
         break;
 
+    case TrayIconController::kSavedFileMessage: {
+        const auto path = tray_icon_controller_.HandleSavedFileEvent(static_cast<UINT>(w_param),
+                                                                    static_cast<UINT>(l_param));
+        if (path.empty()) return 0;
+        ScopedComInitialization com;
+        PIDLIST_ABSOLUTE item = nullptr;
+        if (com.IsAvailable() && SUCCEEDED(SHParseDisplayName(path.c_str(), nullptr, &item, 0, nullptr))) {
+            const HRESULT opened = SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+            CoTaskMemFree(item);
+            if (SUCCEEDED(opened)) return 0;
+        }
+        const auto folder = std::filesystem::path(path).parent_path();
+        if (reinterpret_cast<INT_PTR>(ShellExecuteW(window_, L"open", folder.c_str(), nullptr,
+                                                    nullptr, SW_SHOWNORMAL)) <= 32) {
+            MessageBoxW(window_, folder.c_str(), L"无法打开所在文件夹", MB_OK | MB_ICONWARNING);
+        }
+        return 0;
+    }
     case kTrayIconMessage:
         switch (tray_icon_controller_.UsesVersion4() ? LOWORD(l_param) : l_param) {
         case NIN_POPUPOPEN:

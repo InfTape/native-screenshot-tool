@@ -322,6 +322,16 @@ int main() {
             "Top-left resize border broken");
         Require(static_cast<bool>(fixture.tray.AddIcon(window, WM_APP + 1)), "Cannot install tray icon");
         Require(fixture.tray.UsesVersion4(), "Shell custom-popup callbacks not enabled");
+        const std::wstring screenshot = L"C:\\Pictures\\截图 示例.png";
+        const std::wstring recording = L"C:\\Videos\\录屏 示例.mp4";
+        fixture.tray.ShowSavedFile(L"截图通知测试", screenshot);
+        fixture.tray.ShowSavedFile(L"录屏通知测试", recording);
+        Require(fixture.tray.HandleSavedFileEvent(2, NIN_BALLOONSHOW).empty(), "Showing a notification opened a file");
+        Require(fixture.tray.HandleSavedFileEvent(2, NIN_BALLOONUSERCLICK) == screenshot,
+                "Click on the first notification after a second save targeted the wrong file");
+        Require(fixture.tray.HandleSavedFileEvent(3, NIN_BALLOONTIMEOUT).empty() &&
+                fixture.tray.HandleSavedFileEvent(3, NIN_BALLOONUSERCLICK).empty(),
+                "Dismissed notification retained its target");
         POINT anchor{200, 200};
         fixture.tray.ShowTooltip(anchor);
         HWND tooltip = nullptr;

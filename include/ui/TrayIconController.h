@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <string>
+#include <map>
 
 #include "common/Result.h"
 
@@ -31,6 +32,9 @@ public:
     common::Result<void> ReAddIcon(HWND window, UINT callback_message);
     void RemoveIcon();
     bool ShowBalloon(const std::wstring& title, const std::wstring& message) const;
+    static constexpr UINT kSavedFileMessage = WM_APP + 12;
+    void ShowSavedFile(const std::wstring& title, const std::wstring& path);
+    std::wstring HandleSavedFileEvent(UINT id, UINT event);
     std::optional<TrayMenuCommand> ShowContextMenu(HWND owner, const POINT& screen_point,
         bool recording = false, bool stopping = false);
     bool MeasureMenuItem(MEASUREITEMSTRUCT& item) const;
@@ -53,6 +57,8 @@ private:
     UINT popup_dpi_ = 96;
     bool version4_ = false;
     bool menu_open_ = false;
+    UINT next_notification_id_ = 2;
+    std::map<UINT, std::wstring> saved_files_;
 };
 
 }  // namespace ui

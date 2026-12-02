@@ -38,6 +38,7 @@ common::Result<void> TrayIconController::AddIcon(HWND window, UINT callback_mess
 
 common::Result<void> TrayIconController::ReAddIcon(HWND window, UINT callback_message) {
     HideTooltip();
+    saved_files_.clear();
     notify_icon_data_ = BuildNotifyIconData(window, callback_message);
     installed_ = false;
     return InstallIcon(NIM_ADD);
@@ -45,6 +46,7 @@ common::Result<void> TrayIconController::ReAddIcon(HWND window, UINT callback_me
 
 void TrayIconController::RemoveIcon() {
     HideTooltip();
+    while (!saved_files_.empty()) HandleSavedFileEvent(saved_files_.begin()->first, NIN_BALLOONHIDE);
     if (tooltip_) DestroyWindow(tooltip_);
     tooltip_ = nullptr;
     if (popup_font_) DeleteObject(popup_font_);
@@ -68,6 +70,35 @@ bool TrayIconController::ShowBalloon(const std::wstring& title, const std::wstri
     wcsncpy_s(balloon.szInfo, message.c_str(), _TRUNCATE);
     balloon.dwInfoFlags = NIIF_INFO;
     return Shell_NotifyIconW(NIM_MODIFY, &balloon) == TRUE;
+}
+
+void TrayIconController::ShowSavedFile(const std::wstring& title, const std::wstring& path) {
+    if (!installed_ || path.empty()) return;
+    // Shell balloon click callbacks identify the icon, not the balloon. Give
+    // each save its own ID so a queued click always resolves to its own file.
+    NOTIFYICONDATAW balloon = BuildNotifyIconData(notify_icon_data_.hWnd, kSavedFileMessage);
+    balloon.uID = next_notification_id_++;
+    if (next_notification_id_ < 2) next_notification_id_ = 2;
+    balloon.uFlags |= NIF_INFO;
+    balloon.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+    wcsncpy_s(balloon.szInfoTitle, title.c_str(), _TRUNCATE);
+    const auto body = L"点击打开所在文件夹\n" + path;
+    wcsncpy_s(balloon.szInfo, body.c_str(), _TRUNCATE);
+    if (Shell_NotifyIconW(NIM_ADD, &balloon)) saved_files_.emplace(balloon.uID, path);
+}
+
+std::wstring TrayIconController::HandleSavedFileEvent(UINT id, UINT event) {
+    if (event != NIN_BALLOONUSERCLICK && event != NIN_BALLOONHIDE && event != NIN_BALLOONTIMEOUT) return {};
+    auto it = saved_files_.find(id);
+    if (it == saved_files_.end()) return {};
+    std::wstring path = std::move(it->second);
+    saved_files_.erase(it);
+    NOTIFYICONDATAW balloon{};
+    balloon.cbSize = sizeof(balloon);
+    balloon.hWnd = notify_icon_data_.hWnd;
+    balloon.uID = id;
+    Shell_NotifyIconW(NIM_DELETE, &balloon);
+    return event == NIN_BALLOONUSERCLICK ? path : std::wstring{};
 }
 
 std::optional<TrayMenuCommand> TrayIconController::ShowContextMenu(HWND owner,
